@@ -1,8 +1,7 @@
 import pandas as pd
 from pathlib import Path
 
-# 1. Configuração de caminhos
-
+# Configuração de caminhos
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT_DIR / "data"
 
@@ -14,6 +13,7 @@ ARQUIVO_MUNICIPIOS = DATA_DIR / "1_bruto" / "municipios.csv"
 OUTPUT_DIR = DATA_DIR / "3_integracao"
 ARQUIVO_SAIDA = OUTPUT_DIR / "oncological_panel_integrado.csv"
 
+
 def integrar_dados():
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -22,42 +22,51 @@ def integrar_dados():
             raise FileNotFoundError(f"Arquivo não encontrado: {arquivo}")
 
     print("Lendo as bases de dados...")
-    
-    # 2. Ler as bases
     painel_df = pd.read_csv(ARQUIVO_PAINEL, low_memory=False)
     municipios_df = pd.read_csv(ARQUIVO_MUNICIPIOS, low_memory=False)
 
     print(f"Dimensões Painel Oncológico: {painel_df.shape}")
     print(f"Dimensões Municípios: {municipios_df.shape}")
 
-    # 3. Tratamento da chave de integração
-    print("\nAjustando código IBGE de 7 para 6 dígitos...")
-    
-    # Converte o código IBGE para string e pega apenas os 6 primeiros caracteres
+    # Tratamento da chave e seleção das colunas úteis
+    print("\nAjustando código IBGE de 7 para 6 dígitos e filtrando colunas geográficas...")
     municipios_df['codigo_ibge_6'] = municipios_df['codigo_ibge'].astype(str).str[:6]
     
-    # Garantir que a coluna do Datasus também seja lida como string para cruzar corretamente
-    painel_df['MUN_RESID'] = painel_df['MUN_RESID'].astype(str).str.split('.').str[0]
+    colunas_mun = ['codigo_ibge_6', 'latitude', 'longitude', 'capital']
+    municipios_reduzido = municipios_df[colunas_mun].drop_duplicates(subset=['codigo_ibge_6'])
 
- 
-    # 4. Integração dos dados
-    print("Realizando o cruzamento das tabelas pelo Município de Residência (MUN_RESID)...")
-    
-    # Faz o merge: Trazendo os dados de latitude, longitude e nome do município para o painel
-    df_integrado = pd.merge(
-        painel_df, 
-        municipios_df, 
-        left_on='MUN_RESID', 
-        right_on='codigo_ibge_6', 
-        how='left' # Usamos left para não perder pacientes que por acaso tenham código de município inválido
+    # Garante que a chave do painel esteja formatada como string limpa de 6 dígitos
+    painel_df['MUN_RESID'] = (
+        painel_df['MUN_RESID']
+        .astype(str)
+        .str.split('.')
+        .str[0]
+        .str.strip()
     )
 
+    # Integração segura dos dados
+    print("Realizando o cruzamento das tabelas pelo Município de Residência (MUN_RESID)...")
+    df_integrado = pd.merge(
+        painel_df,
+        municipios_reduzido,
+        left_on='MUN_RESID',
+        right_on='codigo_ibge_6',
+        how='left',
+        validate='many_to_one'
+    )
+
+    # Remove a coluna de chave duplicada vinda da tabela secundária
+    df_integrado.drop(columns=['codigo_ibge_6'], inplace=True)
+
+    sem_match = df_integrado['latitude'].isna().sum()
+    print(f"Pacientes sem correspondência geográfica: {sem_match} ({sem_match / len(df_integrado):.2%})")
     print(f"Dimensões da Base Integrada: {df_integrado.shape}")
 
-    # 5. Exportação para data/03_integração
+    # Exportação
     print(f"\nSalvando resultado final em: {ARQUIVO_SAIDA}")
     df_integrado.to_csv(ARQUIVO_SAIDA, index=False)
     print("Integração concluída com sucesso!")
+
 
 if __name__ == "__main__":
     integrar_dados()

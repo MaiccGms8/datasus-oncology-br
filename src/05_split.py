@@ -1,4 +1,3 @@
-
 import pandas as pd
 from pathlib import Path
 from sklearn.model_selection import train_test_split
@@ -17,7 +16,6 @@ ARQUIVO_TESTE = OUTPUT_DIR / "oncological_panel_teste.csv"
 
 
 def separar_dados():
-    # Verifica se a base de entrada existe
     if not ARQUIVO_ENTRADA.exists():
         raise FileNotFoundError(
             f"Arquivo não encontrado: {ARQUIVO_ENTRADA}. "
@@ -26,10 +24,18 @@ def separar_dados():
 
     print("Lendo a base preparada...")
     df = pd.read_csv(ARQUIVO_ENTRADA, low_memory=False)
-
     print(f"Base original: {df.shape[0]} linhas e {df.shape[1]} colunas.")
 
-    # Separa 70% para treino e 30% para teste
+    # Trava de segurança contra vazamento de dados (Data Leakage)
+    colunas_proibidas = {'TEMPO_TRAT', 'DT_TRAT', 'ANO_TRATAM', 'ANOMES_TRA'}
+    vazamento_encontrado = colunas_proibidas.intersection(df.columns)
+    if vazamento_encontrado:
+        raise ValueError(
+            f"ERRO DE VAZAMENTO DE DADOS: As colunas {vazamento_encontrado} "
+            "ainda estão presentes no dataset. Verifique o 02_limpeza.py."
+        )
+
+    # Separa 70% para treino e 30% para teste de forma estratificada
     treino, teste = train_test_split(
         df,
         test_size=0.30,
@@ -38,18 +44,16 @@ def separar_dados():
         stratify=df['ATRASO_60_DIAS']
     )
 
-    # Cria a pasta de saída
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    # Salva os arquivos sem o índice do DataFrame
     treino.to_csv(ARQUIVO_TREINO, index=False)
     teste.to_csv(ARQUIVO_TESTE, index=False)
 
-    print("\nSeparação concluída!")
-    print(f"Treino: {len(treino)} registros ({len(treino) / len(df):.1%})")
-    print(f"Teste: {len(teste)} registros ({len(teste) / len(df):.1%})")
+    print("\nSeparação concluída com sucesso!")
+    print(f"Treino: {len(treino)} registros ({len(treino) / len(df):.1%}) | Taxa de Atraso: {treino['ATRASO_60_DIAS'].mean():.2%}")
+    print(f"Teste:  {len(teste)} registros ({len(teste) / len(df):.1%}) | Taxa de Atraso: {teste['ATRASO_60_DIAS'].mean():.2%}")
     print(f"\nArquivo de treino: {ARQUIVO_TREINO}")
-    print(f"Arquivo de teste: {ARQUIVO_TESTE}")
+    print(f"Arquivo de teste:  {ARQUIVO_TESTE}")
 
 
 if __name__ == "__main__":
