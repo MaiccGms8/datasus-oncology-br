@@ -18,7 +18,7 @@ ROOT_DIR = BASE_DIR.parent
 ARQUIVO_MODELO = ROOT_DIR / "models" / "modelo_atraso_oncologico.joblib"
 ARQUIVO_DADOS = ROOT_DIR / "data" / "5_split" / "oncological_panel_teste.csv"
 
-# Mapeamento de códigos IBGE de UF para Siglas
+# Mapeamento de códigos IBGE
 MAPA_UF = {
     "11": "RO", "12": "AC", "13": "AM", "14": "RR", "15": "PA", "16": "AP", "17": "TO",
     "21": "MA", "22": "PI", "23": "CE", "24": "RN", "25": "PB", "26": "PE", "27": "AL",
@@ -70,7 +70,7 @@ def formatar_uf(codigo):
 
 
 # Cabeçalho
-st.title("🏥 Monitoramento Oncológico SUS — Previsão de Atraso (> 60 Dias)")
+st.title(" Monitoramento Oncológico SUS — Previsão de Atraso (> 60 Dias)")
 st.markdown(
     "Painel analítico e preditivo baseado nos dados do **Painel Oncológico DATASUS** "
     "(Lei nº 12.732/2012 — início do tratamento em até 60 dias após o diagnóstico)."
@@ -80,11 +80,11 @@ artefato = carregar_modelo()
 df = carregar_dados()
 
 if artefato is None:
-    st.error("⚠️ Arquivo `models/modelo_atraso_oncologico.joblib` não encontrado. Execute o notebook `02_modelagem.ipynb` primeiro.")
+    st.error(" Arquivo `models/modelo_atraso_oncologico.joblib` não encontrado. Execute o notebook `02_modelagem.ipynb` primeiro.")
     st.stop()
 
 if df is None:
-    st.error("⚠️ Base de dados não encontrada em `data/5_split/oncological_panel_teste.csv`.")
+    st.error(" Base de dados não encontrada em `data/5_split/oncological_panel_teste.csv`.")
     st.stop()
 
 # Filtros na barra lateral
@@ -113,12 +113,10 @@ if ufs_selecionadas:
 
 # Abas principais
 aba_eda, aba_pred, aba_modelo = st.tabs(
-    ["📊 Panorama & Geografia", "🔮 Simulador de Risco", "📈 Avaliação do Modelo"]
+    [" Panorama & Geografia", " Simulador de Risco", " Avaliação do Modelo"]
 )
 
-# ==============================================================================
 # ABA 1: PANORAMA EPIDEMIOLÓGICO
-# ==============================================================================
 with aba_eda:
     total_pacientes = len(df_filtrado)
     taxa_atraso = df_filtrado["ATRASO_60_DIAS"].mean() * 100 if total_pacientes > 0 else 0
@@ -237,9 +235,8 @@ with aba_eda:
         )
         st.plotly_chart(fig_mapa, use_container_width=True)
 
-# ==============================================================================
+
 # ABA 2: SIMULADOR DE RISCO INDIVIDUAL
-# ==============================================================================
 with aba_pred:
     st.subheader("Simulação de Risco de Atraso no Início do Tratamento")
     st.write("Preencha os dados do paciente no momento do diagnóstico para calcular a probabilidade de atraso (> 60 dias).")
@@ -371,18 +368,16 @@ with aba_pred:
         with res_col2:
             if prob_atraso >= 0.50:
                 st.error(
-                    "🚨 **Alto Risco de Atraso (> 60 dias):** Recomenda-se priorização na regulação "
+                    " **Alto Risco de Atraso (> 60 dias):** Recomenda-se priorização na regulação "
                     "e monitoramento ativo do agendamento terapêutico."
                 )
             else:
                 st.success(
-                    "✅ **Baixo Risco de Atraso (≤ 60 dias):** Perfil compatível com início "
+                    " **Baixo Risco de Atraso (≤ 60 dias):** Perfil compatível com início "
                     "de tratamento dentro do prazo legal."
                 )
 
-# ==============================================================================
 # ABA 3: DESEMPENHO DO MODELO
-# ==============================================================================
 with aba_modelo:
     st.subheader(f"Comparação com a Regra Ingênua — Modelo Ativo: {artefato.get('modelo_nome', '')}")
     metricas = artefato.get("metricas", {})

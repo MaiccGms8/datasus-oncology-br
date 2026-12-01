@@ -1,12 +1,16 @@
 # Predição de Atrasos no Tratamento Oncológico (DataSUS)
 
+[![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://datasus-oncology-br.streamlit.app)
+
 Projeto de Ciência de Dados voltado à análise preditiva do tempo para início do tratamento oncológico no Sistema Único de Saúde (**DataSUS**), avaliando o risco de descumprimento do prazo legal de 60 dias (**Lei nº 12.732/2012**).
+
+🔗 **Acesse o painel interativo online:** [datasus-oncology-br.streamlit.app](https://datasus-oncology-br.streamlit.app)
 
 ---
 
 ## Objetivo
 
-Construir um pipeline reprodutível de engenharia de dados e aprendizado de máquina capaz de identificar, no momento do diagnóstico, pacientes com alto risco de iniciar o tratamento após 60 dias (`ATRASO_60_DIAS = 1`), fornecendo métricas confiáveis para apoio à gestão em saúde pública.
+Construir um pipeline reprodutível de engenharia de dados, aprendizado de máquina e visualização interativa capaz de identificar, no momento do diagnóstico, pacientes com alto risco de iniciar o tratamento após 60 dias (`ATRASO_60_DIAS = 1`), fornecendo suporte analítico para a gestão em saúde pública.
 
 ---
 
@@ -14,21 +18,28 @@ Construir um pipeline reprodutível de engenharia de dados e aprendizado de máq
 
 ```text
 datasus-oncology-br/
-├── data/                              # Diretório de dados (ignorado pelo Git)
-│   ├── 1_bruto/                       # Dados originais (DataSUS e IBGE)
-│   ├── 2_tratado/                     # Base limpa e sem vazamento de dados
-│   ├── 3_integracao/                  # Base enriquecida com coordenadas geográficas
-│   ├── 4_features/                    # Base final com engenharia de atributos
-│   └── 5_split/                       # Conjuntos estratificados de treino (70%) e teste (30%)
+├── data/                                # Diretório de dados
+│   ├── 1_bruto/                         # Dados originais (ignorado pelo Git)
+│   ├── 2_tratado/                       # Base limpa e sem leakage (ignorado pelo Git)
+│   ├── 3_integracao/                    # Base com coordenadas geográficas (ignorado pelo Git)
+│   ├── 4_features/                      # Base final com engenharia de atributos (ignorado pelo Git)
+│   └── 5_split/                         # Partições estratificadas (70/30)
+│       └── oncological_panel_teste.csv  # Base de teste (30%) versionada para o painel online
+├── models/
+│   └── modelo_atraso_oncologico.joblib  # Artefato do modelo Random Forest treinado
 ├── notebooks/
-│   └── 01_linha_base.ipynb            # Análise da distribuição do alvo e modelos Baseline
+│   ├── 01_linha_base.ipynb              # Análise da distribuição do alvo e modelos Baseline
+│   └── 02_modelagem.ipynb               # Treinamento, avaliação e seleção do modelo final
+├── painel/
+│   ├── app.py                           # Aplicação web interativa em Streamlit
+│   └── LEIAME.md                        # Guia de execução específico do painel
 ├── src/
-│   ├── 01_ingestao.py                 # Validação da base principal e download de municípios
-│   ├── 02_limpeza.py                  # Filtro de inconsistências, criação do alvo e remoção de leakage
-│   ├── 03_integracao.py               # Cruzamento geográfico via código IBGE (6 dígitos)
-│   ├── 04_atributos.py                # Engenharia de atributos clínicos, temporais e logísticos
-│   └── 05_split.py                    # Divisão estratificada (70/30) com validação de segurança
-├── requirements.txt                   # Dependências do ambiente Python
+│   ├── 01_ingestao.py                   # Validação da base principal e download de municípios
+│   ├── 02_limpeza.py                    # Filtro de inconsistências, criação do alvo e remoção de leakage
+│   ├── 03_integracao.py                 # Cruzamento geográfico via código IBGE (6 dígitos)
+│   ├── 04_atributos.py                  # Engenharia de atributos clínicos, temporais e logísticos
+│   └── 05_split.py                      # Divisão estratificada (70/30) com validação de segurança
+├── requirements.txt                     # Dependências unificadas do pipeline e do painel
 └── README.md
 ```
 
@@ -53,9 +64,11 @@ source .venv/bin/activate  # Linux/macOS
 pip install -r requirements.txt
 ```
 
-### 3. Obter a Base de Dados Principal
+### 3. Obter a Base de Dados Principal (Opcional — apenas para reexecutar o pipeline)
 
-Devido ao tamanho dos arquivos CSV, os dados não são versionados no repositório.
+Para apenas rodar o painel localmente ou utilizar o modelo já treinado, **não é necessário baixar os dados brutos**, pois o artefato do modelo (`models/`) e a partição de teste (`data/5_split/oncological_panel_teste.csv`) já estão disponíveis no repositório.
+
+Caso deseje reproduzir o pipeline desde o início:
 
 1. Acesse o dataset no Kaggle: [Oncology Treatment DataSUS Brazil (2013–2023)](https://www.kaggle.com/datasets/lhucastenorio/oncology-treatment-datasus-brazil-20132023).
 2. Baixe e descompacte o arquivo principal.
@@ -83,23 +96,50 @@ python src/05_split.py
 
 1. **Ingestão (`01_ingestao.py`):** Verifica a presença do painel oncológico em `data/1_bruto/` e realiza o download automático da base auxiliar de municípios brasileiros (`municipios.csv`).
 2. **Limpeza (`02_limpeza.py`):**
-   * Remove registros sem tempo de tratamento ou com valores inconsistentes (`TEMPO_TRAT < 0` ou `TEMPO_TRAT > 5000`), reduzindo a base de 995.374 para **562.389 registros válidos**.
-   * Cria a variável-alvo binária `ATRASO_60_DIAS` (`1` se `TEMPO_TRAT > 60`, caso contrário `0`).
-   * Remove imediatamente variáveis futuras do momento do tratamento (`TEMPO_TRAT`, `DT_TRAT`, `ANO_TRATAM`, `ANOMES_TRA`) para evitar **vazamento de dados (*data leakage*)**.
+   - Remove registros sem tempo de tratamento ou com valores inconsistentes (`TEMPO_TRAT < 0` ou `TEMPO_TRAT > 5000`), reduzindo a base de 995.374 para **562.389 registros válidos**.
+   - Cria a variável-alvo binária `ATRASO_60_DIAS` (`1` se `TEMPO_TRAT > 60`, caso contrário `0`).
+   - Remove imediatamente variáveis futuras do momento do tratamento (`TEMPO_TRAT`, `DT_TRAT`, `ANO_TRATAM`, `ANOMES_TRA`) para evitar **vazamento de dados (*data leakage*)**.
 3. **Integração (`03_integracao.py`):**
-   * Normaliza os códigos IBGE para 6 dígitos e cruza o município de residência (`MUN_RESID`) com a base de municípios (`validate='many_to_one'`), incorporando `latitude`, `longitude` e indicador de `capital` com 100% de correspondência.
+   - Normaliza os códigos IBGE para 6 dígitos e cruza o município de residência (`MUN_RESID`) com a base de municípios (`validate='many_to_one'`), incorporando `latitude`, `longitude` e indicador de `capital` com 100% de correspondência.
 4. **Engenharia de Atributos (`04_atributos.py`):**
-   * Calcula a `IDADE` no diagnóstico (filtrando outliers `< 0` ou `> 115` anos) e categoriza em `FAIXA_ETARIA`.
-   * Extrai componentes temporais (`MES_DIAG`, `DIA_SEMANA_DIAG`) e descarta datas brutas.
-   * Cria indicadores de deslocamento assistencial: `DESLOCOU_MUNICIPIO` e `DESLOCOU_ESTADO` (comparando residência e local de tratamento).
+   - Calcula a `IDADE` no diagnóstico (filtrando outliers `< 0` ou `> 115` anos) e categoriza em `FAIXA_ETARIA`.
+   - Extrai componentes temporais (`MES_DIAG`, `DIA_SEMANA_DIAG`) e descarta datas brutas.
+   - Cria indicadores de deslocamento assistencial: `DESLOCOU_MUNICIPIO` e `DESLOCOU_ESTADO` (comparando residência e local de tratamento).
 5. **Divisão Treino/Teste (`05_split.py`):**
-   * Executa uma verificação automatizada contra colunas de vazamento.
-   * Realiza o particionamento estratificado (`random_state=42`), mantendo exatamente **44,99%** de casos de atraso em ambas as partições:
-     * **Treino:** 393.672 registros (70%)
-     * **Teste:** 168.717 registros (30%)
+   - Executa uma verificação automatizada contra colunas de vazamento.
+   - Realiza o particionamento estratificado (`random_state=42`), mantendo exatamente **44,99%** de casos de atraso em ambas as partições:
+     - **Treino:** 393.672 registros (70%)
+     - **Teste:** 168.717 registros (30%)
 
 ---
 
-## Linha de Base (*Baseline*) e Métricas
+## Modelagem e Avaliação
 
-O notebook `notebooks/01_linha_base.ipynb` avalia classificadores ingênuos (`DummyClassifier`) para estabelecer o piso mínimo de desempenho. Como o custo de falsos negativos (deixar de detectar um paciente em risco de atraso) é crítico na saúde pública, o projeto prioriza **Recall**, **F1-Score (Classe 1)**, **ROC-AUC** e **PR-AUC** em vez da acurácia isolada.
+O projeto divide a experimentação em dois notebooks na pasta `notebooks/`:
+
+- **Linha de Base (`01_linha_base.ipynb`):** Avalia classificadores ingênuos (`DummyClassifier`) para estabelecer o piso mínimo de desempenho. Como o custo de falsos negativos (deixar de detectar um paciente em risco de atraso) é crítico na saúde pública, prioriza-se **Recall**, **F1-Score (Classe 1)**, **ROC-AUC** e **PR-AUC** em vez da acurácia isolada.
+- **Modelagem Final (`02_modelagem.ipynb`):** Treina e avalia modelos supervisionados sobre os dados processados, selecionando o **Random Forest** como melhor estimador (alcançando 57.613 verdadeiros positivos e 61.086 verdadeiros negativos na matriz de confusão do conjunto de teste) e exportando o pipeline treinado para `models/modelo_atraso_oncologico.joblib`.
+
+---
+
+## Painel Interativo (Streamlit)
+
+A aplicação web em `painel/app.py` está hospedada no **Streamlit Community Cloud** e consome o artefato `models/modelo_atraso_oncologico.joblib` juntamente com a base de teste (`data/5_split/oncological_panel_teste.csv`) para análise exploratória e inferência em tempo real.
+
+- **Acesso Online:** [https://datasus-oncology-br.streamlit.app](https://datasus-oncology-br.streamlit.app)
+
+### Funcionalidades do Painel
+
+- **Análise Panorâmica do Conjunto de Teste:** Visualização interativa dos 168.717 registros de avaliação, taxas de atraso por perfil e indicadores assistenciais.
+- **Simulação Individual de Risco:** Permite inserir características demográficas, clínicas, temporais e de deslocamento geográfico de um paciente para calcular a probabilidade estimada de início do tratamento ultrapassar 60 dias.
+- **Classificação de Alerta:** Apresenta de forma visual o nível de risco (dentro do prazo vs. risco de atraso) com base no modelo Random Forest treinado.
+
+### Como Executar Localmente
+
+Com as dependências instaladas via `requirements.txt`, inicie o servidor a partir da raiz do projeto:
+
+```bash
+streamlit run painel/app.py
+```
+
+O painel abrirá automaticamente no navegador em `http://localhost:8501` (consulte `painel/LEIAME.md` para instruções adicionais específicas da interface).
