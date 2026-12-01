@@ -12,6 +12,7 @@ data/2_tratado/*.csv
 data/3_integracao/*.csv
 data/4_features/*.csv
 data/5_split/*.csv
+!data/5_split/oncological_panel_teste.csv
 
 !data/1_bruto/.gitkeep
 !data/2_tratado/.gitkeep
