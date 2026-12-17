@@ -31,6 +31,7 @@ datasus-oncology-br/
 │   ├── 4_features/                      # Base final com engenharia de atributos (ignorado pelo Git)
 │   └── 5_split/                         # Partições estratificadas (70/30)
 │       └── oncological_panel_teste.csv  # Base de teste (30%) versionada para o painel online
+|       └── tempo_mediano_resumo.csv     # Mediana de TEMPO_TRAT por ano e UF
 ├── models/
 │   └── modelo_atraso_oncologico.joblib  # Artefato do modelo Random Forest treinado
 ├── notebooks/

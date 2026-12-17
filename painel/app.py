@@ -17,6 +17,7 @@ ROOT_DIR = BASE_DIR.parent
 ARQUIVO_MODELO = ROOT_DIR / "models" / "modelo_atraso_oncologico.joblib"
 ARQUIVO_DADOS = ROOT_DIR / "data" / "5_split" / "oncological_panel_teste.csv"
 ARQUIVO_BRUTO = ROOT_DIR / "data" / "1_bruto" / "oncological_panel_datasus.csv"
+ARQUIVO_TEMPO_RESUMO = ROOT_DIR / "data" / "5_split" / "tempo_mediano_resumo.csv"
 
 # Mapeamento de códigos IBGE -> Sigla UF
 MAPA_UF = {
@@ -70,6 +71,7 @@ def adicionar_rodape(fig, texto_rodape: str, margem_inferior: int = 110):
     )
     return fig
 
+
 @st.cache_resource
 def carregar_modelo():
     if not ARQUIVO_MODELO.exists():
@@ -99,35 +101,35 @@ def carregar_dados():
 
 @st.cache_data
 def carregar_tempo_mediano_bruto():
-    """Carrega a variável de tempo da base bruta e mantém zeros válidos."""
-    if not ARQUIVO_BRUTO.exists():
-        return None
+    """Carrega TEMPO_TRAT da base bruta (local) ou do resumo pré-calculado (online)."""
+    if ARQUIVO_BRUTO.exists():
+        df_b = pd.read_csv(
+            ARQUIVO_BRUTO,
+            usecols=["TEMPO_TRAT", "ANO_DIAGN", "UF_RESID"],
+            low_memory=False,
+        )
+        df_b["TEMPO_TRAT"] = pd.to_numeric(df_b["TEMPO_TRAT"], errors="coerce")
+        df_b = df_b[
+            df_b["TEMPO_TRAT"].notna()
+            & np.isfinite(df_b["TEMPO_TRAT"])
+            & (df_b["TEMPO_TRAT"] >= 0)
+            & (df_b["TEMPO_TRAT"] != 99999)
+        ].copy()
+        df_b["UF_SIGLA"] = (
+            df_b["UF_RESID"]
+            .astype(str)
+            .str.split(".")
+            .str[0]
+            .map(MAPA_UF)
+            .fillna(df_b["UF_RESID"].astype(str))
+        )
+        return df_b, "bruto"
 
-    df_b = pd.read_csv(
-        ARQUIVO_BRUTO,
-        usecols=["TEMPO_TRAT", "ANO_DIAGN", "UF_RESID"],
-        low_memory=False,
-    )
-    df_b["TEMPO_TRAT"] = pd.to_numeric(df_b["TEMPO_TRAT"], errors="coerce")
+    if ARQUIVO_TEMPO_RESUMO.exists():
+        df_r = pd.read_csv(ARQUIVO_TEMPO_RESUMO)
+        return df_r, "resumo"
 
-    # 99999 é tratado como código sentinela de ausência/inconsistência,
-    # não como duração real. Zero é mantido, pois pode ser legítimo.
-    df_b = df_b[
-        df_b["TEMPO_TRAT"].notna()
-        & np.isfinite(df_b["TEMPO_TRAT"])
-        & (df_b["TEMPO_TRAT"] >= 0)
-        & (df_b["TEMPO_TRAT"] != 99999)
-    ].copy()
-
-    df_b["UF_SIGLA"] = (
-        df_b["UF_RESID"]
-        .astype(str)
-        .str.split(".")
-        .str[0]
-        .map(MAPA_UF)
-        .fillna(df_b["UF_RESID"].astype(str))
-    )
-    return df_b
+    return None, None
 
 
 def formatar_decimal(valor, casas=1):
@@ -165,10 +167,10 @@ st.markdown("""
     [data-testid="stSidebar"] { background: #0D1218; border-right: 1px solid var(--border); }
     [data-testid="stSidebar"] > div { background: transparent; }
     .block-container {
-    padding-top: 4.5rem;
-    padding-bottom: 3rem;
-    max-width: 1500px;
-}
+        padding-top: 4.5rem;
+        padding-bottom: 3rem;
+        max-width: 1500px;
+    }
     h1, h2, h3, h4, p, label, [data-testid="stMarkdownContainer"] { color: var(--text); }
     h1 { font-weight: 800 !important; line-height: 1.14 !important; letter-spacing: -.035em; }
     h2, h3 { font-weight: 720 !important; letter-spacing: -.015em; }
@@ -244,7 +246,6 @@ RODAPE_DATASUS = (
     ).replace(",", ".")
 )
 
-
 # Cálculos principais para títulos orientados à conclusão
 total_pacientes = len(df_indicadores)
 taxa_atraso = df_indicadores["ATRASO_60_DIAS"].mean() * 100 if total_pacientes > 0 else 0.0
@@ -266,7 +267,6 @@ uf_pior = atraso_uf.iloc[0]["UF_SIGLA"] if not atraso_uf.empty else "N/D"
 taxa_uf_pior = float(atraso_uf.iloc[0]["Taxa_Atraso"]) if not atraso_uf.empty else 0.0
 regiao_pior = atraso_regiao.iloc[0]["REGIAO"] if not atraso_regiao.empty else "N/D"
 taxa_regiao_pior = float(atraso_regiao.iloc[0]["Taxa_Atraso"]) if not atraso_regiao.empty else 0.0
-
 
 # Cabeçalho orientado ao principal achado
 st.markdown('<div class="hero-kicker">Painel de monitoramento • Saúde pública</div>', unsafe_allow_html=True)
@@ -290,7 +290,6 @@ st.caption(
     ).replace(",", ".")
 )
 
-
 # Abas principais
 aba_eda, aba_pred, aba_modelo = st.tabs(
     [" Panorama & Geografia", " Simulador de Risco", " Avaliação do Modelo"]
@@ -298,21 +297,28 @@ aba_eda, aba_pred, aba_modelo = st.tabs(
 
 # ABA 1: PANORAMA EPIDEMIOLÓGICO
 with aba_eda:
-    # Tempo mediano calculado na base bruta, com os mesmos filtros exploratórios.
-    df_tempo = carregar_tempo_mediano_bruto()
+    # Tempo mediano calculado na base bruta (local) ou no resumo (online).
+    df_tempo, origem_tempo = carregar_tempo_mediano_bruto()
+    qtd_tempo = 0
+    qtd_tempo_zero = 0
+
     if df_tempo is not None:
         if anos_selecionados:
             df_tempo = df_tempo[df_tempo["ANO_DIAGN"].isin(anos_selecionados)]
         if ufs_selecionadas:
             df_tempo = df_tempo[df_tempo["UF_SIGLA"].isin(ufs_selecionadas)]
-        tempo_mediano = float(df_tempo["TEMPO_TRAT"].median()) if not df_tempo.empty else None
-        qtd_tempo = len(df_tempo)
-        qtd_tempo_zero = int((df_tempo["TEMPO_TRAT"] == 0).sum())
+
+        if not df_tempo.empty:
+            if origem_tempo == "bruto":
+                tempo_mediano = float(df_tempo["TEMPO_TRAT"].median())
+                qtd_tempo = len(df_tempo)
+                qtd_tempo_zero = int((df_tempo["TEMPO_TRAT"] == 0).sum())
+            else:
+                tempo_mediano = float(df_tempo["TEMPO_TRAT_MEDIANO"].median())
+        else:
+            tempo_mediano = None
     else:
         tempo_mediano = None
-        qtd_tempo = 0
-        qtd_tempo_zero = 0
-
 
     col1, col2, col3, col4, col5 = st.columns(5)
     col1.metric("Registros Analisados", f"{total_pacientes:,}".replace(",", "."))
@@ -321,20 +327,30 @@ with aba_eda:
         "Mediana diagnóstico–tratamento",
         f"{formatar_decimal(tempo_mediano, 0)} dias" if tempo_mediano is not None else "N/D",
         help=(
-            "Mediana da coluna TEMPO_TRAT calculada na base bruta, separadamente dos indicadores do conjunto de teste. "
-            "Valores zero foram mantidos; o código sentinela 99999 foi excluído."
+            "Mediana da coluna TEMPO_TRAT calculada na base bruta (local) ou na tabela "
+            "agregada pré-calculada (online). Valores zero foram mantidos; o código sentinela 99999 foi excluído."
         ),
     )
     col4.metric("UF com Maior Atraso", f"{uf_pior} ({formatar_decimal(taxa_uf_pior)}%)")
     col5.metric("Região com Maior Atraso", f"{regiao_pior} ({formatar_decimal(taxa_regiao_pior)}%)")
+
     if tempo_mediano is not None:
-        st.caption(
-            f"Mediana calculada em {qtd_tempo:,} registros da base bruta; "
-            f"{qtd_tempo_zero:,} registro(s) apresentam TEMPO_TRAT igual a zero. ".replace(",", ".")
-            + "Zeros foram mantidos; 99999 foi tratado como sentinela e excluído."
-        )
+        if origem_tempo == "bruto":
+            st.caption(
+                f"Mediana calculada em {qtd_tempo:,} registros da base bruta; "
+                f"{qtd_tempo_zero:,} registro(s) apresentam TEMPO_TRAT igual a zero. ".replace(",", ".")
+                + "Zeros foram mantidos; 99999 foi tratado como sentinela e excluído."
+            )
+        else:
+            st.caption(
+                "Mediana estimada a partir da tabela agregada pré-calculada "
+                "(tempo_mediano_resumo.csv por ano e UF; base bruta não versionada no repositório)."
+            )
     else:
-        st.warning("Não foi possível calcular o tempo mediano: base bruta ausente ou sem valores válidos para os filtros.")
+        st.caption(
+            "Mediana diagnóstico–tratamento indisponível "
+            "(base bruta e resumo pré-calculado ausentes)."
+        )
 
     st.divider()
 
@@ -489,12 +505,20 @@ with aba_eda:
     st.divider()
     st.header("Conclusão dos dados")
     if total_pacientes > 0:
-        tempo_texto = (
-            f"A mediana do tempo entre diagnóstico e tratamento foi de **{formatar_decimal(tempo_mediano, 0)} dias**. "
-            f"Esse indicador é calculado separadamente, a partir de {qtd_tempo:,} registros da base bruta."
-            if tempo_mediano is not None
-            else "O tempo mediano não pôde ser calculado para os filtros selecionados."
-        )
+        if tempo_mediano is not None:
+            if origem_tempo == "bruto":
+                tempo_texto = (
+                    f"A mediana do tempo entre diagnóstico e tratamento foi de **{formatar_decimal(tempo_mediano, 0)} dias**. "
+                    f"Esse indicador é calculado separadamente, a partir de {qtd_tempo:,} registros da base bruta."
+                ).replace(",", ".")
+            else:
+                tempo_texto = (
+                    f"A mediana do tempo entre diagnóstico e tratamento foi estimada em **{formatar_decimal(tempo_mediano, 0)} dias**, "
+                    "a partir da tabela agregada pré-calculada (`tempo_mediano_resumo.csv`)."
+                )
+        else:
+            tempo_texto = "O tempo mediano não pôde ser calculado para os filtros selecionados."
+
         st.markdown(
             f"""
             A análise considera **{formatar_decimal(total_pacientes, 0)} registros com informação de atraso**. Desse total, **{formatar_decimal(taxa_atraso)}%** ultrapassaram o prazo legal de 60 dias.
@@ -503,7 +527,7 @@ with aba_eda:
 
             {tempo_texto}
 
-            *A maior taxa representa a maior proporção dentro dos registros analisados, não necessariamente o maior número absoluto de pacientes. Os indicadores de atraso são calculados sobre o conjunto de teste e variam conforme os filtros selecionados. A mediana utiliza a base bruta e deve ser interpretada como um indicador separado.*
+            *A maior taxa representa a maior proporção dentro dos registros analisados, não necessariamente o maior número absoluto de pacientes. Os indicadores de atraso são calculados sobre o conjunto de teste e variam conforme os filtros selecionados. A mediana utiliza a base bruta (ou seu resumo pré-calculado na versão online) e deve ser interpretada como um indicador separado.*
             """
         )
     else:
